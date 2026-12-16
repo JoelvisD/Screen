@@ -1,0 +1,1024 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Screen sharer — P2P Screen Sharing</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #0b1120;
+      color: #f1f5f9;
+    }
+    .video-stage {
+      background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+    }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .animate-pulse-dot {
+      animation: pulse-dot 1.6s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="border-b border-slate-800/80 bg-slate-900/80 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <i data-lucide="monitor-play" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-bold tracking-tight text-white leading-tight">Screen sharer</h1>
+          <p class="text-xs text-slate-400">Instant P2P Screen Share</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div id="statusBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="statusText">Idle</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-5 flex flex-col gap-5">
+    <!-- Mode Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex p-1 rounded-xl bg-slate-900 border border-slate-800" role="tablist">
+        <button id="tabHost" type="button" class="px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 bg-indigo-600 text-white shadow">
+          <i data-lucide="cast" class="w-4 h-4"></i>
+          Share Screen
+        </button>
+        <button id="tabWatch" type="button" class="px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 text-slate-400 hover:text-white">
+          <i data-lucide="tv" class="w-4 h-4"></i>
+          Watch Friend
+        </button>
+        <button id="tabManual" type="button" class="px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 text-slate-400 hover:text-white">
+          <i data-lucide="link-2" class="w-4 h-4"></i>
+          Manual P2P
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2 text-xs text-slate-400">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <span>Your Name:</span>
+          <input id="displayNameInput" type="text" maxlength="20" value="Friend" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-100 w-28 focus:outline-none focus:border-indigo-500" />
+        </label>
+      </div>
+    </div>
+
+    <!-- Iframe / Permission Warning Banner (hidden by default) -->
+    <div id="iframeWarning" class="hidden rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200 flex items-start gap-3">
+      <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400 shrink-0 mt-0.5"></i>
+      <div class="space-y-1">
+        <p class="font-semibold text-amber-100">Screen sharing is blocked inside this embedded preview</p>
+        <p class="text-xs text-amber-200/90 leading-relaxed">
+          Online playgrounds like Coddy.tech run previews inside a restricted iframe that blocks <code class="px-1 py-0.5 rounded bg-amber-950/60">display-capture</code>.
+          To share your screen, click <strong>Open preview in a new tab</strong> in Coddy (or save this file as <code class="px-1 py-0.5 rounded bg-amber-950/60">screen-share.html</code> and open it directly in Chrome, Edge, or Firefox).
+          You can still use <strong>Watch Friend</strong> right here!
+        </p>
+      </div>
+    </div>
+
+    <!-- Workspace Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+      <!-- Left / Main Video & Controls (2 cols on lg) -->
+      <div class="lg:col-span-2 flex flex-col gap-4">
+        <!-- HOST PANEL -->
+        <section id="panelHost" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Broadcast Your Screen</h2>
+              <p class="text-xs text-slate-400">Start sharing, then send the Room Code to your friends.</p>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <div class="flex items-center bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 gap-2">
+                <span class="text-xs text-slate-400">Room:</span>
+                <code id="hostRoomCode" class="text-sm font-mono font-bold text-indigo-400 tracking-wider">----</code>
+                <button id="copyRoomBtn" type="button" title="Copy Room Code" class="p-1 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition">
+                  <i data-lucide="copy" class="w-4 h-4"></i>
+                </button>
+              </div>
+              <button id="newRoomBtn" type="button" title="Generate New Room Code" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Host Options -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+            <label class="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
+              <input id="shareAudioToggle" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500" />
+              <span>Share Tab/System Audio</span>
+            </label>
+
+            <label class="flex items-center gap-2 text-xs text-slate-300">
+              <span class="text-slate-400 shrink-0">Resolution:</span>
+              <select id="qualitySelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 w-full focus:outline-none focus:border-indigo-500">
+                <option value="max60" selected>Max Quality · 60 fps (10 Mbps)</option>
+                <option value="1080p60">1080p · 60 fps</option>
+                <option value="1080p30">1080p · 30 fps</option>
+                <option value="720p30">720p · 30 fps</option>
+              </select>
+            </label>
+
+            <div class="flex items-center justify-end gap-2">
+              <button id="startShareBtn" type="button" class="w-full sm:w-auto px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20">
+                <i data-lucide="play" class="w-4 h-4"></i>
+                Start Sharing
+              </button>
+              <button id="stopShareBtn" type="button" disabled class="hidden w-full sm:w-auto px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition flex items-center justify-center gap-2">
+                <i data-lucide="square" class="w-4 h-4"></i>
+                Stop
+              </button>
+            </div>
+          </div>
+
+          <!-- Host Local Preview -->
+          <div class="relative aspect-video w-full rounded-xl overflow-hidden border border-slate-800 video-stage flex items-center justify-center">
+            <video id="hostVideo" autoplay playsinline muted class="w-full h-full object-contain hidden"></video>
+            <div id="hostPlaceholder" class="text-center px-6 py-8 flex flex-col items-center gap-2">
+              <div class="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center text-slate-400">
+                <i data-lucide="monitor" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-medium text-slate-300">Your screen preview will appear here</p>
+              <p class="text-xs text-slate-500 max-w-sm">Choose a browser tab, application window, or entire screen after clicking Start Sharing.</p>
+            </div>
+            <div id="hostLivePill" class="hidden absolute top-3 left-3 px-2.5 py-1 rounded-full bg-rose-600/90 text-white text-xs font-semibold flex items-center gap-1.5 shadow">
+              <span class="w-2 h-2 rounded-full bg-white animate-pulse-dot"></span>
+              LIVE
+            </div>
+            <div id="hostStatsPill" class="hidden absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-700/80 text-[11px] font-mono text-slate-300"></div>
+          </div>
+        </section>
+
+        <!-- WATCH PANEL -->
+        <section id="panelWatch" class="hidden bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Watch a Friend's Screen</h2>
+              <p class="text-xs text-slate-400">Paste the Room Code your friend shared with you.</p>
+            </div>
+          </div>
+
+          <form id="joinForm" class="flex flex-col sm:flex-row gap-2.5">
+            <input id="joinCodeInput" type="text" placeholder="Enter Room Code (e.g. PS-4829)" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" required />
+            <button id="joinRoomBtn" type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition flex items-center justify-center gap-2 shrink-0">
+              <i data-lucide="log-in" class="w-4 h-4"></i>
+              Join & Watch
+            </button>
+            <button id="leaveRoomBtn" type="button" class="hidden px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition flex items-center justify-center gap-2 shrink-0">
+              <i data-lucide="log-out" class="w-4 h-4"></i>
+              Leave
+            </button>
+          </form>
+
+          <!-- Remote Video Player -->
+          <div class="relative aspect-video w-full rounded-xl overflow-hidden border border-slate-800 video-stage flex items-center justify-center">
+            <video id="remoteVideo" autoplay playsinline class="w-full h-full object-contain hidden"></video>
+            <div id="watchPlaceholder" class="text-center px-6 py-8 flex flex-col items-center gap-2">
+              <div class="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center text-slate-400">
+                <i data-lucide="tv-2" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-medium text-slate-300">Waiting for stream</p>
+              <p class="text-xs text-slate-500 max-w-sm">Enter your friend's Room Code above to connect directly peer-to-peer.</p>
+            </div>
+            <div id="watchStatsPill" class="hidden absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-700/80 text-[11px] font-mono text-slate-300"></div>
+          </div>
+
+          <!-- Viewer Controls -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <button id="muteRemoteBtn" type="button" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium text-slate-200 transition flex items-center gap-1.5">
+                <i data-lucide="volume-2" class="w-4 h-4"></i>
+                <span id="muteRemoteLabel">Mute Audio</span>
+              </button>
+              <button id="pipBtn" type="button" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium text-slate-200 transition flex items-center gap-1.5">
+                <i data-lucide="picture-in-picture-2" class="w-4 h-4"></i>
+                PiP
+              </button>
+            </div>
+            <button id="fullscreenBtn" type="button" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium text-slate-200 transition flex items-center gap-1.5">
+              <i data-lucide="maximize" class="w-4 h-4"></i>
+              Fullscreen
+            </button>
+          </div>
+        </section>
+
+        <!-- MANUAL WEBRTC FALLBACK PANEL -->
+        <section id="panelManual" class="hidden bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+          <div>
+            <h2 class="text-base font-semibold text-white">Manual WebRTC Link (Zero Signaling Server)</h2>
+            <p class="text-xs text-slate-400">Use this if the PeerJS signaling server is blocked on your network. Exchange the Offer & Answer text with your friend via Discord, WhatsApp, or chat.</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Host Step -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 flex flex-col gap-2.5">
+              <span class="text-xs font-semibold text-indigo-400 uppercase tracking-wide">1. Host (Sharer)</span>
+              <button id="manualHostOfferBtn" type="button" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
+                Share Screen & Create Offer
+              </button>
+              <textarea id="manualOfferOut" rows="3" readonly placeholder="Offer code will appear here — send to your friend..." class="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-[11px] font-mono text-slate-300 focus:outline-none"></textarea>
+              <button id="copyManualOfferBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition">Copy Offer</button>
+
+              <span class="text-xs text-slate-400 mt-1">Paste Friend's Answer:</span>
+              <textarea id="manualAnswerIn" rows="3" placeholder="Paste answer code from your friend..." class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-indigo-500"></textarea>
+              <button id="manualHostAcceptBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
+                Connect Friend
+              </button>
+            </div>
+
+            <!-- Viewer Step -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 flex flex-col gap-2.5">
+              <span class="text-xs font-semibold text-emerald-400 uppercase tracking-wide">2. Friend (Viewer)</span>
+              <textarea id="manualOfferIn" rows="3" placeholder="Paste Offer code from Host..." class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-emerald-500"></textarea>
+              <button id="manualJoinOfferBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
+                Generate Answer
+              </button>
+              <textarea id="manualAnswerOut" rows="3" readonly placeholder="Answer code will appear here — send back to Host..." class="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-[11px] font-mono text-slate-300 focus:outline-none"></textarea>
+              <button id="copyManualAnswerBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition">Copy Answer</button>
+            </div>
+          </div>
+
+          <div class="relative aspect-video w-full rounded-xl overflow-hidden border border-slate-800 video-stage flex items-center justify-center">
+            <video id="manualVideo" autoplay playsinline class="w-full h-full object-contain hidden"></video>
+            <p id="manualVideoPlaceholder" class="text-xs text-slate-500">Manual P2P video stream will appear here.</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Sidebar: Connected Friends & Live Chat -->
+      <aside class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex flex-col gap-4 h-full">
+        <!-- Viewers List -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Connected Friends</h3>
+            <span id="viewerCountBadge" class="px-2 py-0.5 rounded-full bg-slate-800 text-xs font-semibold text-indigo-400">0</span>
+          </div>
+          <ul id="viewersList" class="space-y-1.5 text-xs text-slate-300 max-h-32 overflow-y-auto">
+            <li class="text-slate-500 italic">No friends connected yet.</li>
+          </ul>
+        </div>
+
+        <hr class="border-slate-800" />
+
+        <!-- Live Chat -->
+        <div class="flex-1 flex flex-col min-h-[240px] max-h-[380px]">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Room Chat</h3>
+            <div class="flex items-center gap-1">
+              <button type="button" data-react="🔥" class="reactBtn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs transition">🔥</button>
+              <button type="button" data-react="👏" class="reactBtn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs transition">👏</button>
+              <button type="button" data-react="😂" class="reactBtn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-xs transition">😂</button>
+            </div>
+          </div>
+
+          <div id="chatMessages" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+            <p class="text-slate-500 italic">Messages appear here once connected to a room.</p>
+          </div>
+
+          <form id="chatForm" class="mt-2.5 flex gap-2">
+            <input id="chatInput" type="text" maxlength="300" placeholder="Send a message..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" />
+            <button type="submit" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
+              <i data-lucide="send" class="w-3.5 h-3.5"></i>
+            </button>
+          </form>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    // Initialize Lucide icons safely
+    if (window.lucide) {
+      window.lucide.createIcons();
+    }
+
+    // ---------- State ----------
+    const state = {
+      mode: 'host', // 'host' | 'watch' | 'manual'
+      peer: null,
+      roomCode: '',
+      localStream: null,
+      remoteStream: null,
+      connections: new Map(), // peerId -> { conn, name, call }
+      hostConn: null,
+      statsTimer: null,
+      manualPc: null
+    };
+
+    // ---------- DOM Refs ----------
+    const el = {
+      tabHost: document.getElementById('tabHost'),
+      tabWatch: document.getElementById('tabWatch'),
+      tabManual: document.getElementById('tabManual'),
+      panelHost: document.getElementById('panelHost'),
+      panelWatch: document.getElementById('panelWatch'),
+      panelManual: document.getElementById('panelManual'),
+      statusBadge: document.getElementById('statusBadge'),
+      statusDot: document.getElementById('statusDot'),
+      statusText: document.getElementById('statusText'),
+      iframeWarning: document.getElementById('iframeWarning'),
+      displayNameInput: document.getElementById('displayNameInput'),
+      hostRoomCode: document.getElementById('hostRoomCode'),
+      copyRoomBtn: document.getElementById('copyRoomBtn'),
+      newRoomBtn: document.getElementById('newRoomBtn'),
+      shareAudioToggle: document.getElementById('shareAudioToggle'),
+      qualitySelect: document.getElementById('qualitySelect'),
+      startShareBtn: document.getElementById('startShareBtn'),
+      stopShareBtn: document.getElementById('stopShareBtn'),
+      hostVideo: document.getElementById('hostVideo'),
+      hostPlaceholder: document.getElementById('hostPlaceholder'),
+      hostLivePill: document.getElementById('hostLivePill'),
+      hostStatsPill: document.getElementById('hostStatsPill'),
+      joinForm: document.getElementById('joinForm'),
+      joinCodeInput: document.getElementById('joinCodeInput'),
+      joinRoomBtn: document.getElementById('joinRoomBtn'),
+      leaveRoomBtn: document.getElementById('leaveRoomBtn'),
+      remoteVideo: document.getElementById('remoteVideo'),
+      watchPlaceholder: document.getElementById('watchPlaceholder'),
+      watchStatsPill: document.getElementById('watchStatsPill'),
+      muteRemoteBtn: document.getElementById('muteRemoteBtn'),
+      muteRemoteLabel: document.getElementById('muteRemoteLabel'),
+      pipBtn: document.getElementById('pipBtn'),
+      fullscreenBtn: document.getElementById('fullscreenBtn'),
+      viewersList: document.getElementById('viewersList'),
+      viewerCountBadge: document.getElementById('viewerCountBadge'),
+      chatMessages: document.getElementById('chatMessages'),
+      chatForm: document.getElementById('chatForm'),
+      chatInput: document.getElementById('chatInput'),
+      manualHostOfferBtn: document.getElementById('manualHostOfferBtn'),
+      manualOfferOut: document.getElementById('manualOfferOut'),
+      copyManualOfferBtn: document.getElementById('copyManualOfferBtn'),
+      manualAnswerIn: document.getElementById('manualAnswerIn'),
+      manualHostAcceptBtn: document.getElementById('manualHostAcceptBtn'),
+      manualOfferIn: document.getElementById('manualOfferIn'),
+      manualJoinOfferBtn: document.getElementById('manualJoinOfferBtn'),
+      manualAnswerOut: document.getElementById('manualAnswerOut'),
+      copyManualAnswerBtn: document.getElementById('copyManualAnswerBtn'),
+      manualVideo: document.getElementById('manualVideo'),
+      manualVideoPlaceholder: document.getElementById('manualVideoPlaceholder')
+    };
+
+    // Load saved name safely
+    try {
+      const savedName = localStorage.getItem('peerscreen_name');
+      if (savedName) el.displayNameInput.value = savedName;
+    } catch (_) {}
+
+    el.displayNameInput.addEventListener('change', () => {
+      try {
+        localStorage.setItem('peerscreen_name', el.displayNameInput.value.trim() || 'Friend');
+      } catch (_) {}
+    });
+
+    // ---------- Helpers ----------
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colors = {
+        info: 'bg-slate-800 border-slate-700 text-slate-100',
+        success: 'bg-emerald-950/95 border-emerald-700 text-emerald-100',
+        error: 'bg-rose-950/95 border-rose-700 text-rose-100'
+      };
+      toast.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border text-xs font-medium shadow-xl transition-opacity duration-300 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    function setStatus(text, tone = 'idle') {
+      el.statusText.textContent = text;
+      const dotMap = {
+        idle: 'bg-slate-400',
+        connecting: 'bg-amber-400 animate-pulse-dot',
+        live: 'bg-emerald-400 animate-pulse-dot',
+        error: 'bg-rose-500'
+      };
+      el.statusDot.className = `w-2 h-2 rounded-full ${dotMap[tone] || dotMap.idle}`;
+    }
+
+    function copyText(text, label = 'Copied!') {
+      if (!text || text === '----') return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(label, 'success')).catch(() => fallbackCopy(text, label));
+      } else {
+        fallbackCopy(text, label);
+      }
+    }
+
+    function fallbackCopy(text, label) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(label, 'success');
+      } catch (_) {
+        showToast('Could not copy automatically — please select and copy.', 'error');
+      }
+      ta.remove();
+    }
+
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = 'PS-';
+      for (let i = 0; i < 5; i++) {
+        code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return code;
+    }
+
+    function getDisplayName() {
+      return el.displayNameInput.value.trim() || 'Friend';
+    }
+
+    function appendChat(sender, text, isSystem = false) {
+      if (el.chatMessages.firstElementChild && el.chatMessages.firstElementChild.classList.contains('italic')) {
+        el.chatMessages.innerHTML = '';
+      }
+      const row = document.createElement('div');
+      if (isSystem) {
+        row.className = 'text-[11px] text-slate-400 italic';
+        row.textContent = text;
+      } else {
+        row.className = 'leading-relaxed break-words';
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'font-semibold text-indigo-400 mr-1.5';
+        nameSpan.textContent = sender + ':';
+        const msgSpan = document.createElement('span');
+        msgSpan.className = 'text-slate-200';
+        msgSpan.textContent = text;
+        row.appendChild(nameSpan);
+        row.appendChild(msgSpan);
+      }
+      el.chatMessages.appendChild(row);
+      el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+    }
+
+    function renderViewers() {
+      const list = Array.from(state.connections.values());
+      el.viewerCountBadge.textContent = String(list.length);
+      el.viewersList.innerHTML = '';
+      if (list.length === 0) {
+        const li = document.createElement('li');
+        li.className = 'text-slate-500 italic';
+        li.textContent = state.mode === 'watch' && state.hostConn ? 'Connected to Host' : 'No friends connected yet.';
+        el.viewersList.appendChild(li);
+        return;
+      }
+      list.forEach((entry) => {
+        const li = document.createElement('li');
+        li.className = 'flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5';
+        const name = document.createElement('span');
+        name.className = 'font-medium text-slate-200 truncate';
+        name.textContent = entry.name || 'Friend';
+        const dot = document.createElement('span');
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
+        li.appendChild(name);
+        li.appendChild(dot);
+        el.viewersList.appendChild(li);
+      });
+    }
+
+    // ---------- Tab Switching ----------
+    function switchMode(mode) {
+      state.mode = mode;
+      const tabs = [
+        { key: 'host', btn: el.tabHost, panel: el.panelHost },
+        { key: 'watch', btn: el.tabWatch, panel: el.panelWatch },
+        { key: 'manual', btn: el.tabManual, panel: el.panelManual }
+      ];
+      tabs.forEach((t) => {
+        const active = t.key === mode;
+        t.panel.classList.toggle('hidden', !active);
+        t.btn.className = active
+          ? 'px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 bg-indigo-600 text-white shadow'
+          : 'px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 text-slate-400 hover:text-white';
+      });
+    }
+
+    el.tabHost.addEventListener('click', () => switchMode('host'));
+    el.tabWatch.addEventListener('click', () => switchMode('watch'));
+    el.tabManual.addEventListener('click', () => switchMode('manual'));
+
+    // ---------- Screen Capture Helper ----------
+    async function captureScreenStream() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        el.iframeWarning.classList.remove('hidden');
+        throw new Error('Screen capture API is not available in this browser or iframe.');
+      }
+
+      const preset = el.qualitySelect.value;
+      const videoConstraints =
+        preset === 'max60'
+          ? { width: { ideal: 2560, max: 3840 }, height: { ideal: 1440, max: 2160 }, frameRate: { ideal: 60, max: 60 } }
+          : preset === '1080p60'
+          ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } }
+          : preset === '1080p30'
+          ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: videoConstraints,
+          audio: el.shareAudioToggle.checked
+        });
+        const vTrack = stream.getVideoTracks()[0];
+        if (vTrack && 'contentHint' in vTrack) {
+          vTrack.contentHint = 'detail';
+        }
+        el.iframeWarning.classList.add('hidden');
+        return stream;
+      } catch (err) {
+        const msg = (err && err.message) || '';
+        if (err.name === 'NotAllowedError' && msg.toLowerCase().includes('permission')) {
+          el.iframeWarning.classList.remove('hidden');
+        } else if (err.name === 'SecurityError' || msg.toLowerCase().includes('disallowed')) {
+          el.iframeWarning.classList.remove('hidden');
+        }
+        throw err;
+      }
+    }
+
+    // ---------- PeerJS Host Logic ----------
+    function boostSenderQuality(pc) {
+      if (!pc || !pc.getSenders) return;
+      pc.getSenders().forEach((sender) => {
+        if (!sender.track || sender.track.kind !== 'video') return;
+        try {
+          const params = sender.getParameters();
+          if (!params.encodings || params.encodings.length === 0) {
+            params.encodings = [{}];
+          }
+          params.encodings[0].maxBitrate = 10000000;
+          params.encodings[0].maxFramerate = 60;
+          params.degradationPreference = 'maintain-framerate';
+          sender.setParameters(params).catch(() => {});
+        } catch (_) {}
+      });
+    }
+
+    function destroyPeer() {
+      if (state.statsTimer) {
+        clearInterval(state.statsTimer);
+        state.statsTimer = null;
+      }
+      state.connections.forEach((entry) => {
+        try { entry.call && entry.call.close(); } catch (_) {}
+        try { entry.conn && entry.conn.close(); } catch (_) {}
+      });
+      state.connections.clear();
+      renderViewers();
+      if (state.hostConn) {
+        try { state.hostConn.close(); } catch (_) {}
+        state.hostConn = null;
+      }
+      if (state.peer) {
+        try { state.peer.destroy(); } catch (_) {}
+        state.peer = null;
+      }
+    }
+
+    function initHostPeer(customCode) {
+      destroyPeer();
+      if (!window.Peer) {
+        showToast('PeerJS failed to load. Try Manual P2P tab.', 'error');
+        setStatus('Signaling Unavailable', 'error');
+        return;
+      }
+      const code = customCode || generateRoomCode();
+      state.roomCode = code;
+      el.hostRoomCode.textContent = code;
+      setStatus('Connecting room...', 'connecting');
+
+      const peer = new Peer(code, {
+        debug: 1,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+          ]
+        }
+      });
+      state.peer = peer;
+
+      peer.on('open', (id) => {
+        state.roomCode = id;
+        el.hostRoomCode.textContent = id;
+        setStatus(state.localStream ? 'Live Sharing' : 'Room Ready', state.localStream ? 'live' : 'idle');
+      });
+
+      peer.on('connection', (conn) => {
+        conn.on('open', () => {
+          state.connections.set(conn.peer, { conn, name: 'Friend', call: null });
+          renderViewers();
+          conn.send({ type: 'welcome', name: getDisplayName(), live: Boolean(state.localStream) });
+          if (state.localStream) {
+            const call = peer.call(conn.peer, state.localStream);
+            setTimeout(() => boostSenderQuality(call.peerConnection), 400);
+            const entry = state.connections.get(conn.peer);
+            if (entry) entry.call = call;
+          }
+        });
+
+        conn.on('data', (data) => {
+          if (!data || typeof data !== 'object') return;
+          const entry = state.connections.get(conn.peer);
+          if (data.type === 'hello') {
+            if (entry) {
+              entry.name = data.name || 'Friend';
+              renderViewers();
+            }
+            appendChat('System', `${data.name || 'A friend'} joined the room.`, true);
+            broadcastData({ type: 'chat', sender: 'System', text: `${data.name || 'A friend'} joined.`, system: true }, conn.peer);
+          } else if (data.type === 'chat') {
+            const senderName = (entry && entry.name) || data.sender || 'Friend';
+            appendChat(senderName, data.text);
+            broadcastData({ type: 'chat', sender: senderName, text: data.text }, conn.peer);
+          }
+        });
+
+        conn.on('close', () => {
+          const entry = state.connections.get(conn.peer);
+          const leftName = (entry && entry.name) || 'A friend';
+          state.connections.delete(conn.peer);
+          renderViewers();
+          appendChat('System', `${leftName} left the room.`, true);
+        });
+      });
+
+      peer.on('error', (err) => {
+        if (err && err.type === 'unavailable-id') {
+          initHostPeer(generateRoomCode());
+          return;
+        }
+        setStatus('Connection Error', 'error');
+        showToast(`Peer error: ${err.message || err.type}`, 'error');
+      });
+    }
+
+    function broadcastData(payload, excludePeerId = null) {
+      state.connections.forEach((entry, peerId) => {
+        if (peerId !== excludePeerId && entry.conn && entry.conn.open) {
+          entry.conn.send(payload);
+        }
+      });
+    }
+
+    el.copyRoomBtn.addEventListener('click', () => copyText(state.roomCode, 'Room code copied!'));
+    el.newRoomBtn.addEventListener('click', () => {
+      initHostPeer(generateRoomCode());
+      showToast('Generated new room code', 'info');
+    });
+
+    el.startShareBtn.addEventListener('click', async () => {
+      try {
+        const stream = await captureScreenStream();
+        state.localStream = stream;
+        el.hostVideo.srcObject = stream;
+        el.hostVideo.classList.remove('hidden');
+        el.hostPlaceholder.classList.add('hidden');
+        el.hostLivePill.classList.remove('hidden');
+        el.startShareBtn.classList.add('hidden');
+        el.startShareBtn.disabled = true;
+        el.stopShareBtn.classList.remove('hidden');
+        el.stopShareBtn.disabled = false;
+        setStatus('Live Sharing', 'live');
+
+        // Stream to any already-connected friends
+        state.connections.forEach((entry, peerId) => {
+          if (state.peer && !state.peer.destroyed) {
+            const call = state.peer.call(peerId, stream);
+            setTimeout(() => boostSenderQuality(call.peerConnection), 400);
+            entry.call = call;
+          }
+        });
+
+        // Show resolution stats
+        const vTrack = stream.getVideoTracks()[0];
+        if (vTrack) {
+          const updateHostStats = () => {
+            const s = vTrack.getSettings();
+            if (s && s.width && s.height) {
+              el.hostStatsPill.textContent = `${s.width}×${s.height}${s.frameRate ? ` · ${Math.round(s.frameRate)}fps` : ''}`;
+              el.hostStatsPill.classList.remove('hidden');
+            }
+          };
+          updateHostStats();
+          state.statsTimer = setInterval(updateHostStats, 2000);
+          vTrack.onended = () => stopHostSharing();
+        }
+        showToast('Screen sharing started!', 'success');
+      } catch (err) {
+        if (err && err.name === 'NotAllowedError') {
+          showToast('Screen share was cancelled or blocked by iframe permissions.', 'error');
+        } else {
+          showToast(`Could not share screen: ${err.message || 'Unknown error'}`, 'error');
+        }
+      }
+    });
+
+    function stopHostSharing() {
+      if (state.statsTimer) {
+        clearInterval(state.statsTimer);
+        state.statsTimer = null;
+      }
+      if (state.localStream) {
+        state.localStream.getTracks().forEach((t) => t.stop());
+        state.localStream = null;
+      }
+      state.connections.forEach((entry) => {
+        if (entry.call) {
+          try { entry.call.close(); } catch (_) {}
+          entry.call = null;
+        }
+      });
+      el.hostVideo.srcObject = null;
+      el.hostVideo.classList.add('hidden');
+      el.hostPlaceholder.classList.remove('hidden');
+      el.hostLivePill.classList.add('hidden');
+      el.hostStatsPill.classList.add('hidden');
+      el.stopShareBtn.classList.add('hidden');
+      el.stopShareBtn.disabled = true;
+      el.startShareBtn.classList.remove('hidden');
+      el.startShareBtn.disabled = false;
+      setStatus(state.peer && state.peer.open ? 'Room Ready' : 'Idle', 'idle');
+      showToast('Screen sharing stopped.', 'info');
+    }
+
+    el.stopShareBtn.addEventListener('click', stopHostSharing);
+
+    // ---------- PeerJS Viewer Logic ----------
+    el.joinForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const targetCode = el.joinCodeInput.value.trim().toUpperCase();
+      if (!targetCode) return;
+
+      if (!window.Peer) {
+        showToast('PeerJS failed to load. Use Manual P2P tab.', 'error');
+        return;
+      }
+
+      destroyPeer();
+      setStatus('Joining room...', 'connecting');
+
+      const peer = new Peer({
+        debug: 1,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+          ]
+        }
+      });
+      state.peer = peer;
+
+      peer.on('open', () => {
+        const conn = peer.connect(targetCode, { reliable: true });
+        state.hostConn = conn;
+
+        conn.on('open', () => {
+          conn.send({ type: 'hello', name: getDisplayName() });
+          el.joinRoomBtn.classList.add('hidden');
+          el.leaveRoomBtn.classList.remove('hidden');
+          setStatus('Connected to Host', 'live');
+          renderViewers();
+          appendChat('System', `Connected to room ${targetCode}.`, true);
+        });
+
+        conn.on('data', (data) => {
+          if (!data || typeof data !== 'object') return;
+          if (data.type === 'welcome') {
+            if (!data.live) {
+              showToast('Connected! Waiting for host to start sharing...', 'info');
+            }
+          } else if (data.type === 'chat') {
+            appendChat(data.sender || 'Host', data.text, Boolean(data.system));
+          }
+        });
+
+        conn.on('close', () => {
+          leaveWatchRoom();
+          showToast('Host disconnected.', 'info');
+        });
+      });
+
+      peer.on('call', (call) => {
+        call.answer();
+        call.on('stream', (remoteStream) => {
+          state.remoteStream = remoteStream;
+          el.remoteVideo.srcObject = remoteStream;
+          el.remoteVideo.classList.remove('hidden');
+          el.watchPlaceholder.classList.add('hidden');
+          el.muteRemoteBtn.disabled = false;
+          el.pipBtn.disabled = false;
+          el.fullscreenBtn.disabled = false;
+          setStatus('Watching Stream', 'live');
+
+          el.remoteVideo.onloadedmetadata = () => {
+            el.watchStatsPill.textContent = `${el.remoteVideo.videoWidth}×${el.remoteVideo.videoHeight}`;
+            el.watchStatsPill.classList.remove('hidden');
+          };
+        });
+      });
+
+      peer.on('error', (err) => {
+        setStatus('Connection Error', 'error');
+        showToast(`Could not join: ${err.message || err.type}`, 'error');
+      });
+    });
+
+    function leaveWatchRoom() {
+      destroyPeer();
+      state.remoteStream = null;
+      el.remoteVideo.srcObject = null;
+      el.remoteVideo.classList.add('hidden');
+      el.watchPlaceholder.classList.remove('hidden');
+      el.watchStatsPill.classList.add('hidden');
+      el.muteRemoteBtn.disabled = true;
+      el.pipBtn.disabled = true;
+      el.fullscreenBtn.disabled = true;
+      el.leaveRoomBtn.classList.add('hidden');
+      el.joinRoomBtn.classList.remove('hidden');
+      setStatus('Idle', 'idle');
+      renderViewers();
+    }
+
+    el.leaveRoomBtn.addEventListener('click', leaveWatchRoom);
+
+    el.muteRemoteBtn.addEventListener('click', () => {
+      el.remoteVideo.muted = !el.remoteVideo.muted;
+      el.muteRemoteLabel.textContent = el.remoteVideo.muted ? 'Unmute Audio' : 'Mute Audio';
+    });
+
+    el.pipBtn.addEventListener('click', async () => {
+      try {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+        } else if (el.remoteVideo.requestPictureInPicture) {
+          await el.remoteVideo.requestPictureInPicture();
+        }
+      } catch (err) {
+        showToast('Picture-in-Picture is not supported in this preview.', 'error');
+      }
+    });
+
+    el.fullscreenBtn.addEventListener('click', () => {
+      if (el.remoteVideo.requestFullscreen) {
+        el.remoteVideo.requestFullscreen().catch(() => {
+          showToast('Fullscreen was blocked by the browser or iframe.', 'error');
+        });
+      }
+    });
+
+    // ---------- Chat & Reactions ----------
+    el.chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = el.chatInput.value.trim();
+      if (!text) return;
+      const name = getDisplayName();
+
+      if (state.mode === 'watch' && state.hostConn && state.hostConn.open) {
+        state.hostConn.send({ type: 'chat', sender: name, text });
+        appendChat(name, text);
+      } else if (state.connections.size > 0) {
+        broadcastData({ type: 'chat', sender: name, text });
+        appendChat(name, text);
+      } else {
+        appendChat(name, text);
+      }
+      el.chatInput.value = '';
+    });
+
+    document.querySelectorAll('.reactBtn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const emoji = btn.getAttribute('data-react');
+        const name = getDisplayName();
+        if (state.mode === 'watch' && state.hostConn && state.hostConn.open) {
+          state.hostConn.send({ type: 'chat', sender: name, text: emoji });
+        } else if (state.connections.size > 0) {
+          broadcastData({ type: 'chat', sender: name, text: emoji });
+        }
+        appendChat(name, emoji);
+      });
+    });
+
+    // ---------- Manual WebRTC Fallback ----------
+    function createManualPc() {
+      if (state.manualPc) {
+        try { state.manualPc.close(); } catch (_) {}
+      }
+      const pc = new RTCPeerConnection({
+        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+      });
+      state.manualPc = pc;
+      pc.ontrack = (event) => {
+        el.manualVideo.srcObject = event.streams[0];
+        el.manualVideo.classList.remove('hidden');
+        el.manualVideoPlaceholder.classList.add('hidden');
+      };
+      return pc;
+    }
+
+    function waitForIceComplete(pc) {
+      return new Promise((resolve) => {
+        if (pc.iceGatheringState === 'complete') {
+          resolve();
+          return;
+        }
+        const check = () => {
+          if (pc.iceGatheringState === 'complete') {
+            pc.removeEventListener('icegatheringstatechange', check);
+            resolve();
+          }
+        };
+        pc.addEventListener('icegatheringstatechange', check);
+        setTimeout(resolve, 2500);
+      });
+    }
+
+    el.manualHostOfferBtn.addEventListener('click', async () => {
+      try {
+        const stream = await captureScreenStream();
+        const pc = createManualPc();
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+        el.manualVideo.srcObject = stream;
+        el.manualVideo.muted = true;
+        el.manualVideo.classList.remove('hidden');
+        el.manualVideoPlaceholder.classList.add('hidden');
+
+        boostSenderQuality(pc);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await waitForIceComplete(pc);
+        el.manualOfferOut.value = btoa(JSON.stringify(pc.localDescription));
+        showToast('Offer created! Send it to your friend.', 'success');
+      } catch (err) {
+        showToast(`Manual offer failed: ${err.message || 'Cancelled'}`, 'error');
+      }
+    });
+
+    el.copyManualOfferBtn.addEventListener('click', () => copyText(el.manualOfferOut.value, 'Offer copied!'));
+
+    el.manualJoinOfferBtn.addEventListener('click', async () => {
+      try {
+        const raw = el.manualOfferIn.value.trim();
+        if (!raw) return;
+        const offerDesc = JSON.parse(atob(raw));
+        const pc = createManualPc();
+        await pc.setRemoteDescription(offerDesc);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await waitForIceComplete(pc);
+        el.manualAnswerOut.value = btoa(JSON.stringify(pc.localDescription));
+        showToast('Answer generated! Send it back to the host.', 'success');
+      } catch (err) {
+        showToast('Invalid Offer code. Make sure you copied the full text.', 'error');
+      }
+    });
+
+    el.copyManualAnswerBtn.addEventListener('click', () => copyText(el.manualAnswerOut.value, 'Answer copied!'));
+
+    el.manualHostAcceptBtn.addEventListener('click', async () => {
+      try {
+        const raw = el.manualAnswerIn.value.trim();
+        if (!raw || !state.manualPc) return;
+        const answerDesc = JSON.parse(atob(raw));
+        await state.manualPc.setRemoteDescription(answerDesc);
+        setStatus('Manual P2P Connected', 'live');
+        showToast('Connected to friend!', 'success');
+      } catch (err) {
+        showToast('Invalid Answer code.', 'error');
+      }
+    });
+
+    // ---------- Boot ----------
+    initHostPeer();
+  </script>
+</body>
+</html>
+```
