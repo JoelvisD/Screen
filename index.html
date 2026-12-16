@@ -456,6 +456,19 @@
       return el.displayNameInput.value.trim() || 'Friend';
     }
 
+    function stripQuotes(val) {
+      return (val || '').replace(/["'“”‘’]/g, '').trim();
+    }
+
+    [el.joinCodeInput, el.manualOfferIn, el.manualAnswerIn].forEach((inputEl) => {
+      inputEl.addEventListener('input', () => {
+        const cleaned = stripQuotes(inputEl.value);
+        if (inputEl.value !== cleaned) {
+          inputEl.value = cleaned;
+        }
+      });
+    });
+
     function appendChat(sender, text, isSystem = false) {
       if (el.chatMessages.firstElementChild && el.chatMessages.firstElementChild.classList.contains('italic')) {
         el.chatMessages.innerHTML = '';
@@ -775,7 +788,7 @@
     // ---------- PeerJS Viewer Logic ----------
     el.joinForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      const targetCode = el.joinCodeInput.value.trim().toUpperCase();
+      const targetCode = stripQuotes(el.joinCodeInput.value).toUpperCase();
       if (!targetCode) return;
 
       if (!window.Peer) {
@@ -986,7 +999,7 @@
 
     el.manualJoinOfferBtn.addEventListener('click', async () => {
       try {
-        const raw = el.manualOfferIn.value.trim();
+        const raw = stripQuotes(el.manualOfferIn.value);
         if (!raw) return;
         const offerDesc = JSON.parse(atob(raw));
         const pc = createManualPc();
@@ -1005,7 +1018,7 @@
 
     el.manualHostAcceptBtn.addEventListener('click', async () => {
       try {
-        const raw = el.manualAnswerIn.value.trim();
+        const raw = stripQuotes(el.manualAnswerIn.value);
         if (!raw || !state.manualPc) return;
         const answerDesc = JSON.parse(atob(raw));
         await state.manualPc.setRemoteDescription(answerDesc);
