@@ -48,6 +48,10 @@
           <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
           <span id="statusText">Idle</span>
         </div>
+        <button id="openSettingsBtn" type="button" title="Room Settings" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+          <span>Settings</span>
+        </button>
       </div>
     </div>
   </header>
@@ -305,6 +309,68 @@
     </div>
   </main>
 
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl flex flex-col gap-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="shield" class="w-5 h-5 text-indigo-400"></i>
+          <h2 class="text-base font-bold text-white">Room Settings</h2>
+        </div>
+        <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between gap-3">
+        <div>
+          <p class="text-xs font-semibold text-white">Allow Cussing in Chat</p>
+          <p id="cussingStatusText" class="text-[11px] text-slate-400">Currently OFF — cuss words are hidden</p>
+        </div>
+        <span id="cussingStatePill" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">OFF</span>
+      </div>
+
+      <form id="cussingToggleForm" class="flex flex-col gap-2.5">
+        <label id="cussingFormLabel" class="text-xs text-slate-300 font-medium">Enter Admin Code to Turn On</label>
+        <div class="flex gap-2">
+          <input id="adminCodeInput" type="password" autocomplete="off" placeholder="Enter admin code..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" required />
+          <button id="toggleCussingBtn" type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition shrink-0">
+            Turn On
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-500">Syncs with all connected friends. Turning it off immediately hides all cuss words again.</p>
+      </form>
+
+      <hr class="border-slate-800" />
+
+      <div class="flex flex-col gap-2">
+        <label class="text-xs text-slate-300 font-medium">Block Custom Words</label>
+        <form id="customWordForm" class="flex gap-2">
+          <input id="customWordInput" type="text" maxlength="30" placeholder="Add a word to block..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" required />
+          <button type="submit" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition shrink-0">
+            Block
+          </button>
+        </form>
+        <div id="customWordsList" class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-1">
+          <span class="text-[11px] text-slate-500 italic">No custom blocked words yet.</span>
+        </div>
+      </div>
+
+      <hr class="border-slate-800" />
+
+      <form id="changeAdminCodeForm" class="flex flex-col gap-2">
+        <label class="text-xs text-slate-300 font-medium">Change Admin Code</label>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="currentAdminInput" type="password" autocomplete="off" placeholder="Current code" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" required />
+          <input id="newAdminInput" type="password" autocomplete="off" placeholder="New code" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" required />
+        </div>
+        <button type="submit" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">
+          Update Admin Code
+        </button>
+      </form>
+    </div>
+  </div>
+
   <script>
     // Initialize Lucide icons safely
     if (window.lucide) {
@@ -321,7 +387,11 @@
       connections: new Map(), // peerId -> { conn, name, call }
       hostConn: null,
       statsTimer: null,
-      manualPc: null
+      manualPc: null,
+      allowCussing: false,
+      adminCode: 'Duran',
+      chatHistory: [],
+      customBlockedWords: []
     };
 
     // ---------- DOM Refs ----------
@@ -374,13 +444,32 @@
       manualAnswerOut: document.getElementById('manualAnswerOut'),
       copyManualAnswerBtn: document.getElementById('copyManualAnswerBtn'),
       manualVideo: document.getElementById('manualVideo'),
-      manualVideoPlaceholder: document.getElementById('manualVideoPlaceholder')
+      manualVideoPlaceholder: document.getElementById('manualVideoPlaceholder'),
+      openSettingsBtn: document.getElementById('openSettingsBtn'),
+      closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+      settingsModal: document.getElementById('settingsModal'),
+      cussingStatusText: document.getElementById('cussingStatusText'),
+      cussingStatePill: document.getElementById('cussingStatePill'),
+      cussingFormLabel: document.getElementById('cussingFormLabel'),
+      cussingToggleForm: document.getElementById('cussingToggleForm'),
+      adminCodeInput: document.getElementById('adminCodeInput'),
+      toggleCussingBtn: document.getElementById('toggleCussingBtn'),
+      changeAdminCodeForm: document.getElementById('changeAdminCodeForm'),
+      currentAdminInput: document.getElementById('currentAdminInput'),
+      newAdminInput: document.getElementById('newAdminInput'),
+      customWordForm: document.getElementById('customWordForm'),
+      customWordInput: document.getElementById('customWordInput'),
+      customWordsList: document.getElementById('customWordsList')
     };
 
     // Load saved name safely
     try {
       const savedName = localStorage.getItem('peerscreen_name');
       if (savedName) el.displayNameInput.value = savedName;
+      const savedAdmin = localStorage.getItem('screensharer_admin_code');
+      if (savedAdmin) state.adminCode = savedAdmin;
+      const savedWords = JSON.parse(localStorage.getItem('screensharer_custom_words') || '[]');
+      if (Array.isArray(savedWords)) state.customBlockedWords = savedWords.filter((w) => typeof w === 'string' && w.trim());
     } catch (_) {}
 
     el.displayNameInput.addEventListener('change', () => {
@@ -469,28 +558,292 @@
       });
     });
 
-    function appendChat(sender, text, isSystem = false) {
-      if (el.chatMessages.firstElementChild && el.chatMessages.firstElementChild.classList.contains('italic')) {
-        el.chatMessages.innerHTML = '';
+    const EXACT_BAD_WORDS = new Set([
+      'ass', 'asses', 'asshat', 'asswipe', 'ballsack', 'bastard', 'bastards',
+      'beaner', 'bitch', 'bitches', 'bitching', 'bitchy', 'blowjob', 'bollocks',
+      'boner', 'boob', 'boobs', 'bullshit', 'chink', 'chinks', 'chode', 'clit',
+      'cock', 'cocks', 'coon', 'coons', 'crap', 'cum', 'cumming', 'cunt', 'cunts',
+      'damn', 'damned', 'dammit', 'dick', 'dicks', 'dildo', 'dipshit', 'douche',
+      'douchebag', 'dumbass', 'dyke', 'fag', 'faggot', 'faggots', 'fags', 'fck',
+      'fucked', 'fucker', 'fuckers', 'fucking', 'fucks', 'fuk', 'fuq', 'goddamn',
+      'handjob', 'hentai', 'hoe', 'hoes', 'homo', 'hore', 'jackass', 'jerkoff',
+      'jizz', 'kike', 'kikes', 'kys', 'lmao', 'lmfao', 'milf', 'minge', 'mofo',
+      'motherfucker', 'nigga', 'niggas', 'nigger', 'niggers', 'nigg', 'niga',
+      'nig', 'orgasm', 'paki', 'penis', 'piss', 'pissed', 'pissing', 'poop',
+      'porn', 'porno', 'prick', 'pricks', 'pussies', 'pussy', 'queef', 'retard',
+      'retarded', 'retards', 'rimjob', 'schlong', 'scrotum', 'semen', 'sex',
+      'shag', 'shit', 'shits', 'shitted', 'shitting', 'shitty', 'sht', 'skank',
+      'slut', 'sluts', 'slutty', 'smartass', 'spic', 'spics', 'stfu', 'suck',
+      'thot', 'tit', 'tits', 'titties', 'titty', 'tosser', 'tranny', 'turd',
+      'twat', 'twats', 'vagina', 'wank', 'wanker', 'wetback', 'whore', 'whores',
+      'wtf'
+    ]);
+
+    const SUBSTRING_BAD_STEMS = [
+      'fuck', 'fuk', 'fck', 'fuq', 'phuck', 'phuk', 'shit', 'sht', 'bitch',
+      'btch', 'cunt', 'nigg', 'niga', 'nigr', 'fagg', 'fagot', 'retard',
+      'whore', 'slut', 'asshole', 'azzhole', 'motherf', 'mothaf', 'bullsh',
+      'dipsh', 'jackass', 'dumbass', 'smartass', 'dickhead', 'cocksuck',
+      'pussy', 'douche', 'twat', 'wanker', 'bastard', 'kike', 'chink',
+      'wetback', 'beaner', 'tranny', 'jizz', 'dildo', 'blowjob', 'handjob'
+    ];
+
+    function normalizeLeet(str) {
+      return String(str || '')
+        .toLowerCase()
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .replace(/0/g, 'o')
+        .replace(/[1!|]/g, 'i')
+        .replace(/3/g, 'e')
+        .replace(/[4@]/g, 'a')
+        .replace(/[$5]/g, 's')
+        .replace(/[7+]/g, 't')
+        .replace(/8/g, 'b')
+        .replace(/[69]/g, 'g')
+        .replace(/ph/g, 'f')
+        .replace(/[^a-z]/g, '');
+    }
+
+    function collapseRepeats(str) {
+      return str.replace(/(.)\1+/g, '$1');
+    }
+
+    function isCustomBlocked(rawToken) {
+      if (!state.customBlockedWords.length) return false;
+      const lower = String(rawToken || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const norm = normalizeLeet(rawToken);
+      const collapsed = collapseRepeats(norm);
+      for (let i = 0; i < state.customBlockedWords.length; i++) {
+        const w = state.customBlockedWords[i];
+        const wNorm = normalizeLeet(w);
+        const wClean = w.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (!wClean && !wNorm) continue;
+        if (lower === wClean || (wNorm && (norm === wNorm || collapsed === wNorm))) return true;
+        if (wNorm && wNorm.length >= 3 && (norm.includes(wNorm) || collapsed.includes(wNorm))) return true;
       }
+      return false;
+    }
+
+    function isBuiltInBadToken(rawToken) {
+      const norm = normalizeLeet(rawToken);
+      if (!norm || norm.length < 2) return false;
+      const collapsed = collapseRepeats(norm);
+      if (EXACT_BAD_WORDS.has(norm) || EXACT_BAD_WORDS.has(collapsed)) return true;
+      for (let i = 0; i < SUBSTRING_BAD_STEMS.length; i++) {
+        const stem = SUBSTRING_BAD_STEMS[i];
+        if (norm.includes(stem) || collapsed.includes(stem)) return true;
+      }
+      return false;
+    }
+
+    function isBadToken(rawToken) {
+      if (isCustomBlocked(rawToken)) return true;
+      if (state.allowCussing) return false;
+      return isBuiltInBadToken(rawToken);
+    }
+
+    function filterText(text) {
+      if (state.allowCussing && state.customBlockedWords.length === 0) return text;
+      const str = String(text || '');
+      const spacedMasked = str.replace(/(?:\b[A-Za-z0-9@#$!*+]{1,2}\b[\s._-]*){3,}/g, (seq) => {
+        return isBadToken(seq) ? '*'.repeat(Math.max(4, seq.trim().length)) : seq;
+      });
+      return spacedMasked.replace(/\S+/g, (token) => {
+        if (isBadToken(token)) {
+          return '*'.repeat(Math.max(4, token.length));
+        }
+        return token;
+      });
+    }
+
+    function renderChatRow(item) {
       const row = document.createElement('div');
-      if (isSystem) {
+      if (item.isSystem) {
         row.className = 'text-[11px] text-slate-400 italic';
-        row.textContent = text;
+        row.textContent = item.text;
       } else {
         row.className = 'leading-relaxed break-words';
         const nameSpan = document.createElement('span');
         nameSpan.className = 'font-semibold text-indigo-400 mr-1.5';
-        nameSpan.textContent = sender + ':';
+        nameSpan.textContent = filterText(item.sender) + ':';
         const msgSpan = document.createElement('span');
         msgSpan.className = 'text-slate-200';
-        msgSpan.textContent = text;
+        msgSpan.textContent = filterText(item.text);
         row.appendChild(nameSpan);
         row.appendChild(msgSpan);
       }
-      el.chatMessages.appendChild(row);
+      return row;
+    }
+
+    function renderAllChat() {
+      el.chatMessages.innerHTML = '';
+      if (state.chatHistory.length === 0) {
+        const p = document.createElement('p');
+        p.className = 'text-slate-500 italic';
+        p.textContent = 'Messages appear here once connected to a room.';
+        el.chatMessages.appendChild(p);
+        return;
+      }
+      state.chatHistory.forEach((item) => {
+        el.chatMessages.appendChild(renderChatRow(item));
+      });
       el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
     }
+
+    function appendChat(sender, text, isSystem = false) {
+      const item = { sender, text, isSystem };
+      state.chatHistory.push(item);
+      if (el.chatMessages.firstElementChild && el.chatMessages.firstElementChild.tagName === 'P' && el.chatMessages.firstElementChild.classList.contains('italic')) {
+        el.chatMessages.innerHTML = '';
+      }
+      el.chatMessages.appendChild(renderChatRow(item));
+      el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+    }
+
+    function updateSettingsUI() {
+      if (state.allowCussing) {
+        el.cussingStatusText.textContent = 'Currently ON — uncensored chat for everyone';
+        el.cussingStatePill.textContent = 'ON';
+        el.cussingStatePill.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-950 text-rose-300 border border-rose-700';
+        el.toggleCussingBtn.textContent = 'Turn Off';
+        el.cussingFormLabel.textContent = 'No admin code needed to turn off';
+        el.adminCodeInput.required = false;
+        el.adminCodeInput.classList.add('hidden');
+      } else {
+        el.cussingStatusText.textContent = 'Currently OFF — cuss words are hidden';
+        el.cussingStatePill.textContent = 'OFF';
+        el.cussingStatePill.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700';
+        el.toggleCussingBtn.textContent = 'Turn On';
+        el.cussingFormLabel.textContent = 'Enter Admin Code to Turn On';
+        el.adminCodeInput.required = true;
+        el.adminCodeInput.classList.remove('hidden');
+      }
+    }
+
+    function saveCustomWords() {
+      try { localStorage.setItem('screensharer_custom_words', JSON.stringify(state.customBlockedWords)); } catch (_) {}
+    }
+
+    function syncSettingsToRoom() {
+      const payload = { type: 'settings', allowCussing: state.allowCussing, customBlockedWords: state.customBlockedWords };
+      if (state.mode === 'watch' && state.hostConn && state.hostConn.open) {
+        state.hostConn.send(payload);
+      } else if (state.connections.size > 0) {
+        broadcastData(payload);
+      }
+    }
+
+    function renderCustomWords() {
+      el.customWordsList.innerHTML = '';
+      if (state.customBlockedWords.length === 0) {
+        const span = document.createElement('span');
+        span.className = 'text-[11px] text-slate-500 italic';
+        span.textContent = 'No custom blocked words yet.';
+        el.customWordsList.appendChild(span);
+        return;
+      }
+      state.customBlockedWords.forEach((word, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-[11px] text-slate-200';
+        const label = document.createElement('span');
+        label.textContent = word;
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'text-slate-400 hover:text-rose-400 font-bold leading-none';
+        rm.textContent = '×';
+        rm.addEventListener('click', () => {
+          state.customBlockedWords.splice(idx, 1);
+          saveCustomWords();
+          renderCustomWords();
+          renderAllChat();
+          renderViewers();
+          syncSettingsToRoom();
+        });
+        chip.appendChild(label);
+        chip.appendChild(rm);
+        el.customWordsList.appendChild(chip);
+      });
+    }
+
+    el.customWordForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const word = el.customWordInput.value.trim().toLowerCase();
+      if (!word) return;
+      if (!state.customBlockedWords.includes(word)) {
+        state.customBlockedWords.push(word);
+        saveCustomWords();
+        renderCustomWords();
+        renderAllChat();
+        renderViewers();
+        syncSettingsToRoom();
+        showToast(`Blocked "${word}"`, 'success');
+      }
+      el.customWordInput.value = '';
+    });
+
+    el.openSettingsBtn.addEventListener('click', () => {
+      updateSettingsUI();
+      renderCustomWords();
+      el.settingsModal.classList.remove('hidden');
+    });
+    el.closeSettingsBtn.addEventListener('click', () => {
+      el.settingsModal.classList.add('hidden');
+      el.adminCodeInput.value = '';
+    });
+    el.settingsModal.addEventListener('click', (e) => {
+      if (e.target === el.settingsModal) {
+        el.settingsModal.classList.add('hidden');
+        el.adminCodeInput.value = '';
+      }
+    });
+
+    el.cussingToggleForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!state.allowCussing) {
+        const entered = el.adminCodeInput.value.trim();
+        const isDefaultDuran = state.adminCode.toLowerCase() === 'duran';
+        if (isDefaultDuran ? entered.toLowerCase() !== 'duran' : entered !== state.adminCode) {
+          showToast('Wrong admin code.', 'error');
+          return;
+        }
+      }
+      state.allowCussing = !state.allowCussing;
+      el.adminCodeInput.value = '';
+      updateSettingsUI();
+      renderAllChat();
+
+      const statusMsg = state.allowCussing
+        ? 'Admin turned cussing ON.'
+        : 'Admin turned cussing OFF — cuss words are hidden.';
+      appendChat('System', statusMsg, true);
+
+      if (state.mode === 'watch' && state.hostConn && state.hostConn.open) {
+        state.hostConn.send({ type: 'settings', allowCussing: state.allowCussing });
+      } else if (state.connections.size > 0) {
+        broadcastData({ type: 'settings', allowCussing: state.allowCussing });
+      }
+      showToast(statusMsg, 'success');
+    });
+
+    el.changeAdminCodeForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const curr = el.currentAdminInput.value.trim();
+      const next = el.newAdminInput.value.trim();
+      const isDefaultDuran = state.adminCode.toLowerCase() === 'duran';
+      if (isDefaultDuran ? curr.toLowerCase() !== 'duran' : curr !== state.adminCode) {
+        showToast('Current admin code is incorrect.', 'error');
+        return;
+      }
+      if (next.length < 3) {
+        showToast('New admin code must be at least 3 characters.', 'error');
+        return;
+      }
+      state.adminCode = next;
+      try { localStorage.setItem('screensharer_admin_code', next); } catch (_) {}
+      el.currentAdminInput.value = '';
+      el.newAdminInput.value = '';
+      showToast('Admin code updated!', 'success');
+    });
 
     function renderViewers() {
       const list = Array.from(state.connections.values());
@@ -508,7 +861,7 @@
         li.className = 'flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5';
         const name = document.createElement('span');
         name.className = 'font-medium text-slate-200 truncate';
-        name.textContent = entry.name || 'Friend';
+        name.textContent = filterText(entry.name || 'Friend');
         const dot = document.createElement('span');
         dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
         li.appendChild(name);
@@ -649,7 +1002,7 @@
         conn.on('open', () => {
           state.connections.set(conn.peer, { conn, name: 'Friend', call: null });
           renderViewers();
-          conn.send({ type: 'welcome', name: getDisplayName(), live: Boolean(state.localStream) });
+          conn.send({ type: 'welcome', name: getDisplayName(), live: Boolean(state.localStream), allowCussing: state.allowCussing, customBlockedWords: state.customBlockedWords });
           if (state.localStream) {
             const call = peer.call(conn.peer, state.localStream);
             setTimeout(() => boostSenderQuality(call.peerConnection), 400);
@@ -672,6 +1025,19 @@
             const senderName = (entry && entry.name) || data.sender || 'Friend';
             appendChat(senderName, data.text);
             broadcastData({ type: 'chat', sender: senderName, text: data.text }, conn.peer);
+          } else if (data.type === 'settings') {
+            if (typeof data.allowCussing === 'boolean') {
+              state.allowCussing = data.allowCussing;
+              appendChat('System', state.allowCussing ? 'Cussing turned ON.' : 'Cussing turned OFF — cuss words are hidden.', true);
+            }
+            if (Array.isArray(data.customBlockedWords)) {
+              state.customBlockedWords = data.customBlockedWords;
+              renderCustomWords();
+            }
+            updateSettingsUI();
+            renderAllChat();
+            renderViewers();
+            broadcastData({ type: 'settings', allowCussing: state.allowCussing, customBlockedWords: state.customBlockedWords }, conn.peer);
           }
         });
 
@@ -826,9 +1192,31 @@
         conn.on('data', (data) => {
           if (!data || typeof data !== 'object') return;
           if (data.type === 'welcome') {
+            if (typeof data.allowCussing === 'boolean') {
+              state.allowCussing = data.allowCussing;
+            }
+            if (Array.isArray(data.customBlockedWords)) {
+              state.customBlockedWords = data.customBlockedWords;
+              renderCustomWords();
+            }
+            updateSettingsUI();
+            renderAllChat();
+            renderViewers();
             if (!data.live) {
               showToast('Connected! Waiting for host to start sharing...', 'info');
             }
+          } else if (data.type === 'settings') {
+            if (typeof data.allowCussing === 'boolean') {
+              state.allowCussing = data.allowCussing;
+              appendChat('System', state.allowCussing ? 'Admin turned cussing ON.' : 'Admin turned cussing OFF — cuss words are hidden.', true);
+            }
+            if (Array.isArray(data.customBlockedWords)) {
+              state.customBlockedWords = data.customBlockedWords;
+              renderCustomWords();
+            }
+            updateSettingsUI();
+            renderAllChat();
+            renderViewers();
           } else if (data.type === 'chat') {
             appendChat(data.sender || 'Host', data.text, Boolean(data.system));
           }
